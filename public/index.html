@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Footfall map</title>
+<meta name="claude:search" content="A live parchment floor plan where registered Bluetooth tags walk from room to room as fading ink footprints, in the spirit of a wizard's map. Drag or silence listening posts, compare a wall-aware particle filter with plain trilateration, and paste your own floor plan to plan an indoor positioning setup. Brown ink on tan parchment.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;600;700&family=IM+Fell+English&display=swap">
+<style>
+:root{--bg:#dcb97f;--lit:#ebd0a0;--ink:#26170c;--soft:#5a3d22;--post:#0b5a58}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color-scheme:light;background:var(--bg);color:var(--ink);font:17px/1.5 Alegreya,Georgia,serif;overflow-x:clip}
+h1,h2{font-family:"IM Fell English",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,50px)} h2{font-size:27px;margin-bottom:10px}
+p{margin:0;max-width:66ch}
+header,main,section{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+header{padding-top:20px;display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline}
+main{display:grid;gap:20px 32px;padding-block:10px 32px}
+@media(min-width:960px){main{grid-template-columns:minmax(0,1fr) 300px}}
+canvas{display:block;width:100%;touch-action:pan-y}
+ul{list-style:none;margin:0;padding:0}
+#who button{width:100%;display:grid;grid-template-columns:1fr auto;text-align:start;border:0;border-bottom:1px solid #26170c55;border-radius:0;padding:9px 6px;background:none}
+#who b{font-size:19px} #who span{grid-column:1/-1;color:var(--soft);font-size:15px}
+#who button[aria-pressed=true]{background:var(--lit)}
+button,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:6px 14px;background:none;border:1.5px solid var(--ink);border-radius:3px;cursor:pointer}
+button:hover{background:var(--lit)} button[aria-pressed=true]{background:var(--ink);color:#f3deb5}
+#who button[aria-pressed=true]{color:inherit}
+:focus-visible{outline:3px solid var(--post);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.score{display:grid;gap:10px;margin:22px 0 0}
+.score div{display:grid;grid-template-columns:1fr auto;gap:0 10px} .score i{grid-column:1/-1;height:12px;background:#26170c26;font-style:normal}
+.score i::before{content:"";display:block;height:100%;width:var(--v);background:var(--c)}
+.score b{font-size:20px} small{font-size:15px;color:var(--soft);display:block}
+#posts button{border-color:var(--post);color:#063f3e} #posts button[aria-pressed=true]{background:var(--post);color:#fff}
+.low{background:#cda566;padding-block:32px 48px} .low section{display:grid;gap:32px} 
+@media(min-width:800px){.low section{grid-template-columns:1fr 1fr}}
+textarea{width:100%;height:260px;font:14px/1.45 ui-monospace,Menlo,monospace;font-size:16px;background:var(--lit);border:1.5px solid var(--ink);border-radius:3px;padding:10px;margin:10px 0;resize:vertical}
+#msg{min-height:1.5em;font-weight:600} [hidden]{display:none!important}
+</style>
+<!--live-->
+</head><body>
+<header><h1>Footfall map</h1><p id="sub">Simulated household. Drag a green post to move it, or tap it to silence it.</p></header>
+<main>
+  <div><canvas id="map" role="img" aria-label="Floor plan with moving footprints. The list beside it gives each tag's room in text."></canvas>
+    <div class="row" style="margin-top:12px">
+      <button id="pause" class="sim" aria-pressed="false">Pause</button>
+      <button id="truth" class="sim" aria-pressed="false">Show true positions</button>
+      <button id="guess" aria-pressed="false">Show the guesswork</button>
+    </div></div>
+  <div>
+    <h2>Who is where</h2><ul id="who"></ul>
+    <div class="score sim"><h2 style="margin:0">Right room, last minute</h2>
+      <div style="--c:var(--ink)"><span>Counting walls</span><b id="a"></b><i id="ai"></i><small id="ae"></small></div>
+      <div style="--c:#8a6a42"><span>Distance circles only</span><b id="b"></b><i id="bi"></i><small id="be"></small></div>
+    </div>
+  </div>
+</main>
+<div class="low"><section>
+  <div><h2>Listening posts</h2>
+    <p id="ptext">One per room works best, because the walls between them are what tell rooms apart. Silence a few and watch the score fall.</p>
+    <div id="posts" class="row" style="margin:14px 0"></div>
+    <button id="reset" class="sim">Put the posts back</button>
+    <h2 style="margin-top:30px">What it can't see</h2>
+    <p>Only tags you have registered appear. Phones and AirTags keep changing their Bluetooth address, so they can't be followed by name, and this map doesn't try. A tag that falls silent stays where it was last heard, drawn faintly.</p></div>
+  <div class="sim"><h2>Your own floor plan</h2>
+    <p>Measured in metres from the top left corner. Edit it, redraw, then copy it into house.json for the real thing.</p>
+    <textarea id="plan" spellcheck="false" aria-label="Floor plan JSON"></textarea>
+    <div class="row"><button id="apply">Redraw the map</button><button id="copy">Copy plan</button><button id="sample">Use the sample house</button></div>
+    <p id="msg" role="status"></p></div>
+</section></div>
+<script src="engine.js"></script><script src="sim.js"></script>
+<script>
+{
+const F = Footfall, $ = i => document.getElementById(i), LIVE = window.LIVE_HOUSE;
+const SAMPLE = {"name":"Sample house","rooms":[{"name":"Kitchen","x":0,"y":0,"w":5,"h":4},{"name":"Study","x":5,"y":0,"w":4,"h":4},{"name":"Bedroom","x":9,"y":0,"w":5,"h":4},{"name":"Hall","x":0,"y":4,"w":14,"h":1.5},{"name":"Lounge","x":0,"y":5.5,"w":6.5,"h":4},{"name":"Bathroom","x":6.5,"y":5.5,"w":2.75,"h":4},{"name":"Spare room","x":9.25,"y":5.5,"w":4.75,"h":4}],"doors":[{"x":3.5,"y":4,"w":1},{"x":7,"y":4,"w":1},{"x":10.5,"y":4,"w":1},{"x":4.5,"y":5.5,"w":1.2},{"x":8,"y":5.5,"w":1},{"x":11.5,"y":5.5,"w":1}],"wallLossDb":5,"nodes":[{"id":"kitchen","x":0.5,"y":0.5},{"id":"study","x":7,"y":0.4},{"id":"bedroom","x":13.5,"y":0.5},{"id":"lounge","x":0.5,"y":9},{"id":"bathroom","x":7.9,"y":9.1},{"id":"spare","x":13.5,"y":9},{"id":"hall","x":6,"y":4.3}],"tags":[{"id":"ada","name":"Ada","kind":"person","ibeacon":"f7826da6-4fa2-4e98-8024-bc5b71e0893e/1/1","rssi1m":-59},{"id":"theo","name":"Theo","kind":"person","ibeacon":"f7826da6-4fa2-4e98-8024-bc5b71e0893e/1/2","rssi1m":-59},{"id":"biscuit","name":"Biscuit","kind":"pet","ibeacon":"f7826da6-4fa2-4e98-8024-bc5b71e0893e/1/3","rssi1m":-59},{"id":"keys","name":"Keys","kind":"thing","address":"C0:FF:EE:00:00:01","rssi1m":-59}]};
+const INK = '#26170c', POST = '#0b5a58', clone = v => JSON.parse(JSON.stringify(v)), KEY = 'footfall-plan';
+const cv = $('map'), g = cv.getContext('2d'), ground = document.createElement('canvas');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let house, home, nav, S, T, t = 0, acc = 0, tags = [], alive = {}, off = new Set(), look = {}, score = [], sel = null, drag = null;
+let paused = still && !LIVE, truth = false, guess = false, W = 0, H = 0, k = 1, rot = false, B;
+
+const px = (x, y) => rot ? [(B.y + B.h - y) * k + 24, (x - B.x) * k + 24] : [(x - B.x) * k + 24, (y - B.y) * k + 24];
+const un = (a, b) => rot ? [(b - 24) / k + B.x, B.y + B.h - (a - 24) / k] : [(a - 24) / k + B.x, (b - 24) / k + B.y];
+
+// ---- Set-up
+function load(h, warm = true) {
+  house = clone(h); B = F.bounds(house); nav = F.navigator(house); off = new Set(); look = {}; sel = null;
+  if (!LIVE) { home = clone(house.nodes); S = FootfallSim(house, 11); $('plan').value = show(house); retrack(); if (warm) for (let i = 0; i < 90; i++) tick(); }
+  size(); posts();
+}
+const show = h => JSON.stringify(h, null, 1).replace(/\{[^{}[\]]*\}/g, m => m.replace(/\s*\n\s*/g, ' '));
+function retrack() { T = F.tracker(house, { seed: 3, particles: 400 }); score = []; }
+function tick() {
+  for (let i = 0; i < 5; i++) S.move(F.STEP / 5);
+  t += F.STEP; S.hear(t, off).forEach(T.observe); T.step(t); tags = T.state(t);
+  for (const m of S.who) { const e = tags.find(v => v.id === m.id), r = F.roomAt(house, m.x, m.y), q = T.trilaterate(m.id, t), s = { t };
+    if (e.x !== null && e.age < 5) s.a = [F.roomAt(house, e.x, e.y) === r, Math.hypot(e.x - m.x, e.y - m.y)];
+    if (q) s.b = [F.roomAt(house, q.x, q.y) === r, Math.hypot(q.x - m.x, q.y - m.y)];
+    score.push(s); }
+  score = score.filter(s => t - s.t < 60); aim();
+}
+// The drawn walker only sets off when the estimate has really moved, and always goes through doors.
+function aim() {
+  for (const e of tags) { if (e.x === null) continue;
+    const v = look[e.id] ??= { x: e.x, y: e.y, tx: e.x, ty: e.y, a: 0, go: 0, foot: 1, path: [], prints: [] };
+    if (Math.hypot(e.x - v.tx, e.y - v.ty) > .55 || F.roomAt(house, v.tx, v.ty) !== F.roomAt(house, e.x, e.y)) {
+      v.tx = e.x; v.ty = e.y; v.path = nav.path(v.x, v.y, e.x, e.y); } }
+}
+function walk(dt, now) {
+  for (const e of tags) { const v = look[e.id]; if (!v) continue;
+    let len = 0, p = [v.x, v.y]; for (const q of v.path) { len += Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; }
+    let go = Math.min(len, Math.max(.9, len / 1.3) * dt);
+    while (go > 1e-6 && v.path.length) { const [x, y] = v.path[0], d = Math.hypot(x - v.x, y - v.y), m = Math.min(d, go, .36 - v.go);
+      if (d > 1e-6) { v.a = Math.atan2(y - v.y, x - v.x); v.x += (x - v.x) * m / d; v.y += (y - v.y) * m / d; } go -= m; v.go += m;
+      if (d - m < 1e-6) v.path.shift();
+      if (v.go >= .36 - 1e-6) { v.go = 0; v.foot *= -1; v.prints.push({ x: v.x, y: v.y, a: v.a, s: v.foot, at: now }); } }
+    v.prints = v.prints.filter(q => now - q.at < 8); }
+}
+
+// ---- Drawing
+function size() {
+  const w = cv.parentElement.clientWidth; if (!w || !B) return;
+  rot = w < 560 && B.w > B.h; const bw = rot ? B.h : B.w, bh = rot ? B.w : B.h;
+  k = Math.min((w - 48) / bw, Math.max(420, innerHeight * .74) / bh);
+  W = bw * k + 48; H = bh * k + 48; const d = Math.min(3, devicePixelRatio || 1);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px'; cv.style.marginInline = 'auto';
+  for (const c of [cv, ground]) { c.width = W * d; c.height = H * d; c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); }
+  paper();
+}
+const box = r => { const [a, b] = px(r.x, r.y), [c, d] = px(r.x + r.w, r.y + r.h); return [Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b)]; };
+function paper() {
+  const c = ground.getContext('2d'), R = F.rng(5); c.clearRect(0, 0, W, H); c.lineJoin = 'round';
+  // engraved contour lines around the house, as on an old coast
+  for (let i = 4; i > 0; i--) for (const [w, s] of [[i * 11 + 1.6, `rgba(38,23,12,${.62 - i * .12})`], [i * 11 - .6, '#dcb97f']]) { c.strokeStyle = s; c.lineWidth = w; for (const r of house.rooms) c.strokeRect(...box(r)); }
+  house.rooms.forEach((r, n) => { const [x, y, w, h] = box(r); c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+    const f = c.createLinearGradient(x, y, x + w, y + h); f.addColorStop(0, '#f0d9ac'); f.addColorStop(1, '#e3c48d'); c.fillStyle = f; c.fillRect(x, y, w, h);
+    c.strokeStyle = 'rgba(90,61,34,.16)'; c.lineWidth = 1; c.beginPath();                      // floorboards
+    for (let q = 0, across = n % 2; q < (across ? w : h); q += 15) { const j = R() * 2; across ? (c.moveTo(x + q + j, y), c.lineTo(x + q + R() * 2, y + h)) : (c.moveTo(x, y + q + j), c.lineTo(x + w, y + q + R() * 2)); } c.stroke();
+    for (let i = 3; i; i--) { c.strokeStyle = 'rgba(90,55,20,.10)'; c.lineWidth = i * 9; c.strokeRect(x, y, w, h); } c.restore(); });
+  c.save(); c.beginPath(); for (const r of house.rooms) c.rect(...box(r)); c.clip();
+  for (let i = 0; i < 5; i++) { const x = R() * W, y = R() * H, r = 50 + R() * 120, f = c.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, 'rgba(120,72,24,.14)'); f.addColorStop(.85, 'rgba(120,72,24,.07)'); f.addColorStop(1, 'rgba(120,72,24,0)'); c.fillStyle = f; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  c.restore();
+  c.lineCap = 'round'; for (const w of nav.W) { const [a, b] = px(w[0], w[1]), [e, f] = px(w[2], w[3]), n = Math.max(2, Math.hypot(e - a, f - b) / 24 | 0);
+    for (const [lw, j] of [[5, .5], [1.4, 2.2]]) { c.strokeStyle = INK; c.lineWidth = lw; c.beginPath(); c.moveTo(a, b);
+      for (let i = 1; i <= n; i++) c.lineTo(a + (e - a) * i / n + (i < n ? (R() - .5) * 2 * j : 0), b + (f - b) * i / n + (i < n ? (R() - .5) * 2 * j : 0)); c.stroke(); } }
+  c.fillStyle = 'rgba(38,23,12,.72)'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const r of house.rooms) { const [x, y, w, h] = box(r), up = w < 75 && h > w * 1.6; let s = Math.min(27, k * .62);
+    c.font = `${s}px "IM Fell English",Georgia,serif`; const fit = (up ? h : w) * .86 / c.measureText(r.name).width; if (fit < 1) c.font = `${s = s * fit}px "IM Fell English",Georgia,serif`;
+    c.save(); c.translate(x + w / 2, y + h / 2); if (up) c.rotate(-Math.PI / 2); c.fillText(r.name, 0, 0); c.restore(); }
+}
+function foot(c, q, kind, alpha) {
+  const [x, y] = px(q.x, q.y), u = Math.max(.72, Math.min(1.1, k / 52)); c.save(); c.translate(x, y); c.rotate(q.a + (rot ? Math.PI / 2 : 0)); c.globalAlpha = alpha; c.fillStyle = INK; c.scale(u, u);
+  const o = (a, b, rx, ry) => { c.beginPath(); c.ellipse(a, b, rx, ry, 0, 0, 7); c.fill(); };
+  if (kind === 'pet') { c.translate(0, q.s * 4); o(-2, 0, 3.4, 3.2); for (const b of [-3.6, -1.2, 1.2, 3.6]) o(3.4 - Math.abs(b) * .4, b, 1.5, 1.1); }
+  else { c.translate(0, q.s * 5.5); o(3, 0, 6, 3.3); o(-6, 0, 3, 2.5); }
+  c.restore();
+}
+function draw(now) {
+  g.clearRect(0, 0, W, H); g.drawImage(ground, 0, 0, W, H); g.textBaseline = 'middle';
+  const s = tags.find(e => e.id === sel) || tags[0];
+  if (guess && s && s.x !== null) {
+    const [x, y] = px(s.x, s.y); g.fillStyle = 'rgba(11,90,88,.5)'; for (const q of s.cloud) { const [a, b] = px(...q); g.fillRect(a - 1.5, b - 1.5, 3, 3); }
+    g.strokeStyle = 'rgba(11,90,88,.55)'; g.lineWidth = 1.2; g.setLineDash([2, 5]); for (const n of house.nodes) if (s.reads[n.id]) { g.beginPath(); g.moveTo(...px(n.x, n.y)); g.lineTo(x, y); g.stroke(); } g.setLineDash([]);
+  }
+  for (const n of house.nodes) { const [x, y] = px(n.x, n.y), on = LIVE ? alive[n.id] : !off.has(n.id);
+    if (on && !paused) for (const o of [0, .5]) { const f = (now / 2.4 + o + n.x * .13) % 1; g.strokeStyle = `rgba(11,90,88,${.5 * (1 - f)})`; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 8 + f * 20, 0, 7); g.stroke(); }
+    g.beginPath(); g.arc(x, y, 8, 0, 7); g.fillStyle = on ? POST : '#dcb97f'; g.fill(); g.strokeStyle = on ? '#e9d3a5' : POST; g.lineWidth = 2; g.stroke();
+    if (!on) { g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.stroke(); }
+    if (guess && s && s.reads[n.id]) { g.font = '700 14px Alegreya,serif'; g.textAlign = x > W / 2 ? 'right' : 'left'; g.fillStyle = '#063f3e'; g.fillText(s.reads[n.id] + ' dBm', x + (x > W / 2 ? -14 : 14), y); } }
+  const taken = [];
+  for (const e of tags) { const v = look[e.id]; if (!v) continue; const faint = e.age > F.STALE ? .4 : 1, [x, y] = px(v.x, v.y);
+    if (e.r) { g.beginPath(); g.arc(...px(v.x, v.y), Math.max(14, e.r * k), 0, 7); g.fillStyle = `rgba(38,23,12,${.07 * faint})`; g.fill(); if (e === s && guess) { g.strokeStyle = INK; g.lineWidth = 1; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]); } }
+    if (e.kind === 'thing') { g.globalAlpha = faint; g.strokeStyle = INK; g.lineWidth = 3.5; g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); g.stroke(); }
+    else { for (const q of v.prints) foot(g, q, e.kind, faint * Math.max(0, 1 - (now - q.at) / 8) * .85); foot(g, { ...v, s: 1 }, e.kind, faint); foot(g, { ...v, s: -1 }, e.kind, faint); }
+    g.globalAlpha = 1; g.font = '700 16px Alegreya,Georgia,serif'; const w = g.measureText(e.name).width + 20; let lx = Math.max(2, Math.min(W - w - 2, x - w / 2)), ly = y - 42;
+    if (ly < 2) ly = y + 18; for (let i = 0; i < 6 && taken.some(q => Math.abs(q[1] - ly) < 25 && lx < q[0] + q[2] && q[0] < lx + w); i++) ly += ly < y ? -26 : 26;
+    if (ly < 2) ly = y + 18; taken.push([lx, ly, w]); g.globalAlpha = faint; g.fillStyle = e.id === sel ? INK : '#f6e4bd'; g.strokeStyle = INK; g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + w, ly); g.lineTo(lx + w - 5, ly + 12); g.lineTo(lx + w, ly + 24); g.lineTo(lx, ly + 24); g.lineTo(lx + 5, ly + 12); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = e.id === sel ? '#f6e4bd' : INK; g.textAlign = 'center'; g.fillText(e.name, lx + w / 2, ly + 12.5); g.globalAlpha = 1; }
+  if (truth && S) for (const m of S.who) { const [x, y] = px(m.x, m.y), v = look[m.id]; g.strokeStyle = '#a3161a'; g.lineWidth = 2.2; g.beginPath(); g.arc(x, y, 8, 0, 7); g.stroke(); if (v) { g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(...px(v.x, v.y)); g.stroke(); } }
+}
+
+// ---- Panel
+const ago = s => s < 5 ? 'heard just now' : s < 90 ? `last heard ${Math.round(s)} s ago` : s < 5400 ? `last heard ${Math.round(s / 60)} min ago` : `last heard ${Math.round(s / 3600)} h ago`;
+function panel() {
+  const ul = $('who'); while (ul.children.length > tags.length) ul.lastChild.remove();
+  tags.forEach((e, i) => { let b = ul.children[i]?.firstChild;
+    if (!b) { const li = document.createElement('li'); b = document.createElement('button'); b.append(...['b', 'em', 'span'].map(n => document.createElement(n))); b.children[1].style.fontStyle = 'normal'; li.append(b); ul.append(li); b.onclick = () => { sel = sel === b.dataset.id ? null : b.dataset.id; panel(); if (paused) draw(performance.now() / 1000); }; }
+    b.dataset.id = e.id; b.setAttribute('aria-pressed', sel === e.id); b.children[0].textContent = e.name; b.children[1].textContent = e.x === null ? 'Not heard yet' : e.room;
+    b.children[2].textContent = e.x === null ? 'Waiting for a first signal' : `${Math.round(e.p * 100)}% sure of the room, ${ago(e.age)}`; });
+  if (LIVE) return;
+  for (const c of ['a', 'b']) { const v = score.map(s => s[c]).filter(Boolean), n = v.length, p = n ? Math.round(100 * v.filter(q => q[0]).length / n) : 0, e = v.map(q => q[1]).sort((x, y) => x - y)[n >> 1];
+    $(c).textContent = n ? p + '%' : 'No fix'; $(c + 'i').style.setProperty('--v', p + '%'); $(c + 'e').textContent = n ? `Typically ${e.toFixed(1)} m out` : 'Needs more posts'; }
+}
+function posts() {
+  $('posts').replaceChildren(...house.nodes.map(n => { const b = document.createElement('button'), on = LIVE ? !!alive[n.id] : !off.has(n.id); b.textContent = n.id + (on ? '' : LIVE ? ' (offline)' : ' (silent)'); b.setAttribute('aria-pressed', on); if (LIVE) b.disabled = true; else b.onclick = () => flip(n.id); return b; }));
+}
+function flip(id) { off.has(id) ? off.delete(id) : off.add(id); score = []; posts(); panel(); }
+const hit = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return { x, y, n: house.nodes.find(n => { const [a, b] = px(n.x, n.y); return Math.hypot(a - x, b - y) < 24; }) }; };
+if (!LIVE) {
+  cv.addEventListener('touchstart', e => { if (hit(e.touches[0]).n) e.preventDefault(); }, { passive: false });
+  cv.onpointerdown = e => { const h = hit(e); if (h.n) { drag = { n: h.n, x: h.x, y: h.y, moved: false }; cv.setPointerCapture(e.pointerId); } };
+  cv.onpointermove = e => { const h = hit(e); if (!drag) { cv.style.cursor = h.n ? 'grab' : ''; return; } if (!drag.moved && Math.hypot(h.x - drag.x, h.y - drag.y) < 6) return; drag.moved = true;
+    const [x, y] = un(h.x, h.y); drag.n.x = +Math.max(B.x + .1, Math.min(B.x + B.w - .1, x)).toFixed(1); drag.n.y = +Math.max(B.y + .1, Math.min(B.y + B.h - .1, y)).toFixed(1); if (paused) draw(performance.now() / 1000); };
+  cv.onpointerup = () => { if (!drag) return; const d = drag; drag = null; if (!d.moved) return flip(d.n.id); retrack(); $('plan').value = show(house); save(); };
+  cv.onpointercancel = () => { if (drag?.moved) retrack(); drag = null; };
+}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(house)); } catch {} };
+const press = (id, f) => $(id).onclick = e => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); f(on); draw(performance.now() / 1000); };
+press('pause', v => { paused = v; $('pause').textContent = v ? 'Play' : 'Pause'; }); press('truth', v => truth = v); press('guess', v => { guess = v; if (v && !sel) sel = tags[0]?.id; panel(); });
+$('reset').onclick = () => { house.nodes.forEach((n, i) => Object.assign(n, home[i])); off.clear(); retrack(); posts(); $('plan').value = show(house); save(); };
+$('apply').onclick = () => { let h; try { h = JSON.parse($('plan').value); } catch (e) { return $('msg').textContent = 'That is not valid JSON: ' + e.message; } const bad = F.check(h); if (bad) return $('msg').textContent = bad; load(h); save(); panel(); $('msg').textContent = 'Redrawn.'; };
+$('copy').onclick = () => navigator.clipboard.writeText($('plan').value).then(() => $('msg').textContent = 'Copied.', () => { $('plan').select(); $('msg').textContent = 'Copying was blocked. The text is selected, so copy it by hand.'; });
+$('sample').onclick = () => { load(SAMPLE); save(); panel(); $('msg').textContent = 'Sample house restored.'; };
+
+// ---- Go
+if (LIVE) {
+  for (const e of document.querySelectorAll('.sim')) e.hidden = true; $('sub').textContent = house?.name || LIVE.name || ''; $('ptext').textContent = 'A filled post has reported in the last ten seconds.'; load(LIVE);
+  const es = new EventSource('live'); es.onmessage = m => { const d = JSON.parse(m.data), was = JSON.stringify(alive); tags = d.tags; alive = d.posts; $('sub').textContent = LIVE.name || 'Live'; aim(); panel(); if (was !== JSON.stringify(alive)) posts(); };
+  es.onerror = () => $('sub').textContent = 'Lost the server. Positions are frozen until it comes back.';
+} else {
+  let h = SAMPLE; try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && !F.check(s)) h = s; } catch {} load(h);
+  const hot = window.claude?.hot; hot?.snapshot?.(() => ({ plan: $('plan').value })); const back = d => { if (d?.plan) $('plan').value = d.plan; }; hot?.ready ? hot.ready(back) : back(hot?.data);
+  if (paused) { $('pause').textContent = 'Play'; $('pause').setAttribute('aria-pressed', true); }
+}
+const ro = new ResizeObserver(() => { size(); draw(performance.now() / 1000); }); ro.observe(cv.parentElement); document.fonts?.ready.then(() => { paper(); draw(performance.now() / 1000); });
+panel(); let last = performance.now() / 1000;
+requestAnimationFrame(function loop(ms) { const now = ms / 1000, dt = Math.min(.25, Math.max(0, now - last)); last = now;
+  if (!paused) { if (!LIVE && !drag) { acc += dt; if (acc >= F.STEP) { acc -= F.STEP; tick(); panel(); } } walk(dt, now); draw(now); } requestAnimationFrame(loop); });
+}
+</script></body></html>

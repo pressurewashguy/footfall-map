@@ -1,0 +1,58 @@
+// Run: node --test test/system.test.js
+const { test, after } = require('node:test'), assert = require('assert'), { spawn, execFileSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), root = path.join(__dirname, '..');
+const F = require('../public/engine.js'), house = require('../house.json');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'footfall-')), PORT = 18000 + process.pid % 2000, B = `http://127.0.0.1:${PORT}`;
+const env = { ...process.env, PORT, KEYFILE: path.join(dir, 'key.txt') };
+const srv = spawn(process.execPath, ['server.js'], { cwd: root, env }); let key;
+const up = new Promise((ok, no) => { srv.stdout.once('data', () => { key = fs.readFileSync(env.KEYFILE, 'utf8'); ok(); }); srv.stderr.once('data', d => no(new Error(d))); });
+after(() => { srv.kill(); fs.rmSync(dir, { recursive: true }); });
+const post = (b, k = key) => fetch(B + '/observe', { method: 'POST', headers: { 'x-key': k }, body: typeof b === 'string' ? b : JSON.stringify(b) });
+
+test('doors are cut out of walls', () => {
+  const W = F.walls(house);
+  assert.equal(F.crossings(W, 3.5, 3.5, 3.5, 4.5), 0);      // through the kitchen door
+  assert.equal(F.crossings(W, 1, 3.5, 1, 4.5), 1);          // through the wall beside it
+});
+test('a walking route never crosses a wall', () => {
+  const n = F.navigator(house), p = [[1, 1], ...n.path(1, 1, 12, 8)];
+  for (let i = 1; i < p.length; i++) assert.equal(F.crossings(n.W, ...p[i - 1], ...p[i]), 0);
+});
+test('unregistered devices are refused by the tracker', () => assert.equal(F.tracker(house).observe({ node: 'kitchen', tag: 'stranger', rssi: -50, t: 1 }), false));
+test('a silent tag keeps its last place and its age grows', () => {
+  const T = F.tracker(house); for (let t = 0; t < 10; t += .5) { T.observe({ node: 'kitchen', tag: 'keys', rssi: -50, t }); T.observe({ node: 'spare', tag: 'keys', rssi: -93, t }); T.step(t); }
+  const at = T.state(10).find(g => g.id === 'keys'); for (let t = 30; t < 90; t += .5) T.step(t);
+  const later = T.state(90).find(g => g.id === 'keys'); assert.equal(later.room, 'Kitchen'); assert.equal(later.x, at.x); assert.ok(later.age > 79);
+});
+test('every route needs the key', async () => { await up;
+  for (const p of ['/', '/live', '/tags', '/engine.js', '/?key=nope']) assert.equal((await fetch(B + p)).status, 401, p);
+  assert.equal((await post({ node: 'kitchen', seen: [] }, 'nope')).status, 401);
+});
+test('bad input is rejected without crashing', async () => { await up;
+  assert.equal((await post('{')).status, 400); assert.equal((await post('null')).status, 400);
+  assert.equal((await post({ node: 'attic', seen: [] })).status, 400); assert.equal((await post({ node: 'kitchen', seen: 5 })).status, 400);
+  assert.deepEqual(await (await post({ node: 'kitchen', seen: [null, { tag: 'stranger', rssi: -40 }, { tag: 'ada', rssi: 'x' }, { tag: 'ada', rssi: 5 }] })).json(), { accepted: 0 });
+});
+test('the link sets a cookie that opens the map', async () => { await up;
+  const r = await fetch(`${B}/?key=${key}`, { redirect: 'manual' }), c = r.headers.get('set-cookie');
+  assert.equal(r.status, 303); assert.match(c, /HttpOnly; SameSite=Strict/);
+  assert.match(await (await fetch(B + '/', { headers: { cookie: c.split(';')[0] } })).text(), /LIVE_HOUSE=/);
+});
+test('readings posted over HTTP come out of the live stream as the right room', async () => { await up;
+  const send = () => Promise.all([['kitchen', -96], ['bedroom', -63], ['spare', -91], ['hall', -88], ['study', -83]].map(([node, rssi]) => post({ node, seen: [{ tag: 'ada', rssi }] })));
+  const ac = new AbortController(), r = await fetch(B + '/live', { headers: { 'x-key': key }, signal: ac.signal }); let last, buf = '';
+  const iv = setInterval(send, 400); setTimeout(() => ac.abort(), 5000);
+  try { for await (const d of r.body) { buf += Buffer.from(d); const m = buf.split('\n\n'); buf = m.pop(); for (const x of m) if (x.startsWith('data:')) last = JSON.parse(x.slice(5)); } } catch (e) { if (e.name !== 'AbortError') throw e; }
+  clearInterval(iv); assert.equal(last.tags.find(t => t.id === 'ada').room, 'Bedroom'); assert.equal(last.posts.bedroom, true); assert.equal(last.posts.lounge, false);
+});
+test('the node script matches only registered tags', () => {
+  const py = `
+import sys; sys.path.insert(0, ${JSON.stringify(path.join(root, 'nodes'))})
+from ble_node import Matcher
+import uuid
+u='f7826da6-4fa2-4e98-8024-bc5b71e0893e'
+f=lambda mi: {0x4C: bytes([2,0x15])+uuid.UUID(u).bytes+(1).to_bytes(2,'big')+mi.to_bytes(2,'big')+b'\\xc5'}
+m=Matcher([{'id':'ada','ibeacon':u.upper()+'/1/1'},{'id':'keys','address':'C0:FF:EE:00:00:01'}])
+print([m('x',f(1)), m('x',f(9)), m('c0:ff:ee:00:00:01',{}), m('aa:bb',{0x4C:b'\\x10\\x05'}), m('aa:bb',{})])`;
+  assert.equal(execFileSync('python3', ['-c', py]).toString().trim(), "['ada', None, 'keys', None, None]");
+});

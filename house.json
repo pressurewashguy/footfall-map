@@ -1,0 +1,36 @@
+{
+  "name": "Sample house",
+  "rooms": [
+    { "name": "Kitchen",    "x": 0,   "y": 0,   "w": 5,   "h": 4 },
+    { "name": "Study",      "x": 5,   "y": 0,   "w": 4,   "h": 4 },
+    { "name": "Bedroom",    "x": 9,   "y": 0,   "w": 5,   "h": 4 },
+    { "name": "Hall",       "x": 0,   "y": 4,   "w": 14,  "h": 1.5 },
+    { "name": "Lounge",     "x": 0,   "y": 5.5, "w": 6.5, "h": 4 },
+    { "name": "Bathroom",   "x": 6.5, "y": 5.5, "w": 2.75,"h": 4 },
+    { "name": "Spare room", "x": 9.25,"y": 5.5, "w": 4.75,"h": 4 }
+  ],
+  "doors": [
+    { "x": 3.5,  "y": 4,   "w": 1 },
+    { "x": 7,    "y": 4,   "w": 1 },
+    { "x": 10.5, "y": 4,   "w": 1 },
+    { "x": 4.5,  "y": 5.5, "w": 1.2 },
+    { "x": 8,    "y": 5.5, "w": 1 },
+    { "x": 11.5, "y": 5.5, "w": 1 }
+  ],
+  "wallLossDb": 5,
+  "nodes": [
+    { "id": "kitchen",  "x": 0.5,  "y": 0.5 },
+    { "id": "study",    "x": 7,    "y": 0.4 },
+    { "id": "bedroom",  "x": 13.5, "y": 0.5 },
+    { "id": "lounge",   "x": 0.5,  "y": 9 },
+    { "id": "bathroom", "x": 7.9,  "y": 9.1 },
+    { "id": "spare",    "x": 13.5, "y": 9 },
+    { "id": "hall",     "x": 6,    "y": 4.3 }
+  ],
+  "tags": [
+    { "id": "ada",     "name": "Ada",     "kind": "person", "ibeacon": "f7826da6-4fa2-4e98-8024-bc5b71e0893e/1/1", "rssi1m": -59 },
+    { "id": "theo",    "name": "Theo",    "kind": "person", "ibeacon": "f7826da6-4fa2-4e98-8024-bc5b71e0893e/1/2", "rssi1m": -59 },
+    { "id": "biscuit", "name": "Biscuit", "kind": "pet",    "ibeacon": "f7826da6-4fa2-4e98-8024-bc5b71e0893e/1/3", "rssi1m": -59 },
+    { "id": "keys",    "name": "Keys",    "kind": "thing",  "address": "C0:FF:EE:00:00:01", "rssi1m": -59 }
+  ]
+}
