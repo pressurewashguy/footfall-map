@@ -18,7 +18,7 @@ Open the `Map:` link it prints. Node 18 or newer, nothing to install.
 2. **Posts.** One small Linux machine with Bluetooth per room, such as a Raspberry Pi Zero 2 W.
 3. **Plan.** Copy `house.json` to `house.local.json` and edit that: rooms, doors, posts and tags, in
    metres from the top left corner. The server uses it whenever it exists, and git ignores it.
-   The demo page can edit, test and copy a plan. An `ibeacon` value is `uuid/major/minor`.
+   The demo page's "Draw my house" button lets you drag walls, tap in doors and copy the result. An `ibeacon` value is `uuid/major/minor`.
 4. **Run** `node server.js` on one machine, then the `Nodes:` command it prints on each post,
    after `pip install bleak`.
 5. **Calibrate.** Turn on "Show the guesswork" to see live dBm.
@@ -55,6 +55,7 @@ The last row matters: with a badly wrong wall setting, the simple method wins. C
 
 - `public/engine.js` walls, routes, particle filter. The same file runs in the server and the page
 - `public/sim.js` simulated household
+- `public/edit.js` house editing: moving walls, splitting rooms, placing doors and posts
 - `public/index.html` the map
 - `server.js` takes readings, streams positions
 - `nodes/ble_node.py` the listening post

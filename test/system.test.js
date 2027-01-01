@@ -18,6 +18,21 @@ test('a walking route never crosses a wall', () => {
   const n = F.navigator(house), p = [[1, 1], ...n.path(1, 1, 12, 8)];
   for (let i = 1; i < p.length; i++) assert.equal(F.crossings(n.W, ...p[i - 1], ...p[i]), 0);
 });
+const E = require('../public/edit.js');
+const sound = h => { assert.equal(F.check(h), ''); const n = F.navigator(h), c = r => [r.x + r.w / 2, r.y + r.h / 2], [a, ...rest] = h.rooms;
+  for (const r of rest) { const p = [c(a), ...n.path(...c(a), ...c(r))]; for (let i = 1; i < p.length; i++) assert.equal(F.crossings(n.W, ...p[i - 1], ...p[i]), 0, `no way from ${a.name} to ${r.name}`); }
+  for (const r of h.rooms) assert.ok(h.nodes.some(p => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h), r.name + ' has no post'); };
+test('every starting shape is walkable with a post in each room', () => { for (const s in E.SHAPES) sound(E.shape(s, house.tags)); });
+test('random edits always leave a sound house', () => {
+  for (let seed = 1; seed <= 25; seed++) { const R = F.rng(seed), h = E.shape(Object.keys(E.SHAPES)[seed % 3], house.tags);
+    for (let k = 0; k < 15; k++) { const i = R() * h.rooms.length | 0, r = h.rooms[i], u = R();
+      if (u < .4) { const area = h.rooms.reduce((a, r) => a + r.w * r.h, 0), W = F.walls({ ...h, doors: [] }), w = W[R() * W.length | 0]; E.moveWall(h, E.wallAt(h, (w[0] + w[2]) / 2, (w[1] + w[3]) / 2), (w[0] === w[2] ? w[0] : w[1]) + R() * 4 - 2); assert.ok(area > 0); }
+      else if (u < .6) E.resize(h, i, R() < .5 ? 'w' : 'h', 1.2 + R() * 5); else if (h.rooms.length < 12 && Math.min(r.w, r.h) > 2.4) E.split(h, i, R() < .5 ? 'w' : 'h');
+      E.tidy(h);
+      for (const a of h.rooms) for (const b of h.rooms) if (a !== b) assert.ok(Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) < .02 || Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) < .02, 'rooms overlap'); }
+    if (h.rooms.every(r => Math.min(r.w, r.h) >= 1.1)) sound(h); } });
+test('tapping a wall adds and removes a door, but not on an outside wall', () => { const h = E.shape('Two-bedroom unit', house.tags), n = h.doors.length;
+  assert.equal(E.toggleDoor(h, 5.5, 2), h.doors.length !== n); const m = h.doors.length; assert.equal(E.toggleDoor(h, 5.5, 2), true); assert.notEqual(h.doors.length, m); assert.equal(E.toggleDoor(h, 2, 0), false); });
 test('unregistered devices are refused by the tracker', () => assert.equal(F.tracker(house).observe({ node: 'kitchen', tag: 'stranger', rssi: -50, t: 1 }), false));
 test('a silent tag keeps its last place and its age grows', () => {
   const T = F.tracker(house); for (let t = 0; t < 10; t += .5) { T.observe({ node: 'kitchen', tag: 'keys', rssi: -50, t }); T.observe({ node: 'spare', tag: 'keys', rssi: -93, t }); T.step(t); }

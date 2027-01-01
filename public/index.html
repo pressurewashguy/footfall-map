@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Footfall map</title>
-<meta name="claude:search" content="A live parchment floor plan where registered Bluetooth tags walk from room to room as fading ink footprints, in the spirit of a wizard's map. Drag or silence listening posts, compare a wall-aware particle filter with plain trilateration, and paste your own floor plan to plan an indoor positioning setup. Brown ink on tan parchment.">
+<meta name="claude:search" content="A live parchment floor plan where registered Bluetooth tags walk from room to room as fading ink footprints, in the spirit of a wizard's map. Drag or silence listening posts, compare a wall-aware particle filter with plain trilateration, and draw your own house by dragging walls, splitting rooms and tapping in doors to plan an indoor positioning setup. Brown ink on tan parchment.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;600;700&family=IM+Fell+English&display=swap">
 <style>
@@ -34,6 +34,9 @@ button:hover{background:var(--lit)} button[aria-pressed=true]{background:var(--i
 .low{background:#cda566;padding-block:32px 48px} .low section{display:grid;gap:32px} 
 @media(min-width:800px){.low section{grid-template-columns:1fr 1fr}}
 textarea{width:100%;height:260px;font:14px/1.45 ui-monospace,Menlo,monospace;font-size:16px;background:var(--lit);border:1.5px solid var(--ink);border-radius:3px;padding:10px;margin:10px 0;resize:vertical}
+input,select{font:inherit;font-size:17px;color:inherit;background:var(--lit);border:1.5px solid var(--ink);border-radius:3px;min-height:44px;padding:6px 10px;max-width:100%}
+label{display:grid;font-size:15px;color:var(--soft)} #w,#d{width:92px} #ed{margin-top:14px;display:grid;gap:14px} #ed .row{align-items:end}
+#note{min-height:1.5em;font-weight:600}
 #msg{min-height:1.5em;font-weight:600} [hidden]{display:none!important}
 </style>
 <!--live-->
@@ -42,11 +45,20 @@ textarea{width:100%;height:260px;font:14px/1.45 ui-monospace,Menlo,monospace;fon
 <main>
   <div><canvas id="map" role="img" aria-label="Floor plan with moving footprints. The list beside it gives each tag's room in text."></canvas>
     <div class="row" style="margin-top:12px">
+      <button id="edit" class="sim" aria-pressed="false">Draw my house</button>
       <button id="pause" class="sim" aria-pressed="false">Pause</button>
       <button id="truth" class="sim" aria-pressed="false">Show true positions</button>
       <button id="guess" aria-pressed="false">Show the guesswork</button>
-    </div></div>
-  <div>
+    </div>
+    <div id="ed" hidden>
+      <div class="row"><label>Start from<select id="shape"><option value="">Choose a shape</option></select></label>
+        <label>Inside walls<select id="wall"><option value="5">Plasterboard</option><option value="8">Single brick</option><option value="12">Double brick or concrete</option></select></label>
+        <button id="undo">Undo</button></div>
+      <div class="row" id="room" hidden><label>Room name<input id="rn" maxlength="40" autocomplete="off"></label><label>Width (m)<input id="w" type="number" inputmode="decimal" min="0.75" step="0.05"></label><label>Depth (m)<input id="d" type="number" inputmode="decimal" min="0.75" step="0.05"></label>
+        <button id="sw">Split side by side</button><button id="sh">Split front and back</button><button id="rm">Remove room</button></div>
+      <p id="note" role="status"></p></div>
+  </div>
+  <div id="side">
     <h2>Who is where</h2><ul id="who"></ul>
     <div class="score sim"><h2 style="margin:0">Right room, last minute</h2>
       <div style="--c:var(--ink)"><span>Counting walls</span><b id="a"></b><i id="ai"></i><small id="ae"></small></div>
@@ -62,12 +74,12 @@ textarea{width:100%;height:260px;font:14px/1.45 ui-monospace,Menlo,monospace;fon
     <h2 style="margin-top:30px">What it can't see</h2>
     <p>Only tags you have registered appear. Phones and AirTags keep changing their Bluetooth address, so they can't be followed by name, and this map doesn't try. A tag that falls silent stays where it was last heard, drawn faintly.</p></div>
   <div class="sim"><h2>Your own floor plan</h2>
-    <p>Measured in metres from the top left corner. Edit it, redraw, then copy it into house.local.json for the real thing.</p>
+    <p>Measured in metres from the top left corner. Use “Draw my house” above to change it by hand, or edit the text here. When it’s right, copy it into house.local.json for the real thing.</p>
     <textarea id="plan" spellcheck="false" aria-label="Floor plan JSON"></textarea>
     <div class="row"><button id="apply">Redraw the map</button><button id="copy">Copy plan</button><button id="sample">Use the sample house</button></div>
     <p id="msg" role="status"></p></div>
 </section></div>
-<script src="engine.js"></script><script src="sim.js"></script>
+<script src="engine.js"></script><script src="sim.js"></script><script src="edit.js"></script>
 <script>
 {
 const F = Footfall, $ = i => document.getElementById(i), LIVE = window.LIVE_HOUSE;
@@ -76,7 +88,7 @@ const INK = '#26170c', POST = '#0b5a58', clone = v => JSON.parse(JSON.stringify(
 const cv = $('map'), g = cv.getContext('2d'), ground = document.createElement('canvas');
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let house, home, nav, S, T, t = 0, acc = 0, tags = [], alive = {}, off = new Set(), look = {}, score = [], sel = null, drag = null;
-let paused = still && !LIVE, truth = false, guess = false, W = 0, H = 0, k = 1, rot = false, B;
+let paused = still && !LIVE, edit = false, room = -1, past = [], truth = false, guess = false, W = 0, H = 0, k = 1, rot = false, B;
 
 const px = (x, y) => rot ? [(B.y + B.h - y) * k + 24, (x - B.x) * k + 24] : [(x - B.x) * k + 24, (y - B.y) * k + 24];
 const un = (a, b) => rot ? [(b - 24) / k + B.x, B.y + B.h - (a - 24) / k] : [(a - 24) / k + B.x, (b - 24) / k + B.y];
@@ -154,7 +166,17 @@ function foot(c, q, kind, alpha) {
   else { c.translate(0, q.s * 5.5); o(3, 0, 6, 3.3); o(-6, 0, 3, 2.5); }
   c.restore();
 }
+const dim = s => rot ? (s === 'w' ? 'h' : 'w') : s;      // phones turn the map sideways: width means width on screen
+function drawEdit() {
+  g.clearRect(0, 0, W, H); g.drawImage(ground, 0, 0, W, H); g.textBaseline = 'middle'; g.textAlign = 'center';
+  if (house.rooms[room]) { const [x, y, w, h] = box(house.rooms[room]); g.fillStyle = 'rgba(11,90,88,.2)'; g.fillRect(x, y, w, h); }
+  for (const r of house.rooms) { const [x, y, w, h] = box(r), up = w < 75 && h > w * 1.6; g.save(); g.translate(x + w / 2, y + h / 2); if (up) g.rotate(-Math.PI / 2); g.font = '700 14px Alegreya,Georgia,serif'; g.fillStyle = INK;
+    const s = `${+r[dim('w')].toFixed(2)} × ${+r[dim('h')].toFixed(2)} m`, sp = Math.min(21, (up ? w : h) * .32); if (g.measureText(s).width < (up ? h : w) - 8) g.fillText(s, 0, sp); g.restore(); }
+  for (const s of F.walls({ ...house, doors: [] })) { const [x, y] = px((s[0] + s[2]) / 2, (s[1] + s[3]) / 2), v = (s[0] === s[2]) !== rot; g.fillStyle = POST; g.strokeStyle = '#f6e4bd'; g.lineWidth = 2; g.beginPath(); g.rect(x - (v ? 4 : 13), y - (v ? 13 : 4), v ? 8 : 26, v ? 26 : 8); g.fill(); g.stroke(); }
+  for (const n of house.nodes) { const [x, y] = px(n.x, n.y); g.beginPath(); g.arc(x, y, 8, 0, 7); g.fillStyle = POST; g.fill(); g.strokeStyle = '#e9d3a5'; g.lineWidth = 2; g.stroke(); }
+}
 function draw(now) {
+  if (edit) return drawEdit();
   g.clearRect(0, 0, W, H); g.drawImage(ground, 0, 0, W, H); g.textBaseline = 'middle';
   const s = tags.find(e => e.id === sel) || tags[0];
   if (guess && s && s.x !== null) {
@@ -197,20 +219,50 @@ function posts() {
 function flip(id) { off.has(id) ? off.delete(id) : off.add(id); score = []; posts(); panel(); }
 const hit = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return { x, y, n: house.nodes.find(n => { const [a, b] = px(n.x, n.y); return Math.hypot(a - x, b - y) < 24; }) }; };
 if (!LIVE) {
-  cv.addEventListener('touchstart', e => { if (hit(e.touches[0]).n) e.preventDefault(); }, { passive: false });
-  cv.onpointerdown = e => { const h = hit(e); if (h.n) { drag = { n: h.n, x: h.x, y: h.y, moved: false }; cv.setPointerCapture(e.pointerId); } };
-  cv.onpointermove = e => { const h = hit(e); if (!drag) { cv.style.cursor = h.n ? 'grab' : ''; return; } if (!drag.moved && Math.hypot(h.x - drag.x, h.y - drag.y) < 6) return; drag.moved = true;
-    const [x, y] = un(h.x, h.y); drag.n.x = +Math.max(B.x + .1, Math.min(B.x + B.w - .1, x)).toFixed(1); drag.n.y = +Math.max(B.y + .1, Math.min(B.y + B.h - .1, y)).toFixed(1); if (paused) draw(performance.now() / 1000); };
-  cv.onpointerup = () => { if (!drag) return; const d = drag; drag = null; if (!d.moved) return flip(d.n.id); retrack(); $('plan').value = show(house); save(); };
-  cv.onpointercancel = () => { if (drag?.moved) retrack(); drag = null; };
+  cv.addEventListener('touchstart', e => { const h = hit(e.touches[0]); if (h.n || edit && wallHit(h)) e.preventDefault(); }, { passive: false });
+  cv.onpointerdown = e => { const h = hit(e); if (h.n) { drag = { n: h.n, x: h.x, y: h.y, moved: false }; cv.setPointerCapture(e.pointerId); if (edit) keep(); return; }
+    if (!edit) return; const w = wallHit(h); drag = { wall: w, x: h.x, y: h.y, moved: false, from: w && clone(house) }; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { const h = hit(e); if (!drag) { const w = edit && !h.n && wallHit(h); cv.style.cursor = h.n ? 'grab' : w ? (w.hor !== rot ? 'ns-resize' : 'ew-resize') : ''; return; } if (!drag.moved && Math.hypot(h.x - drag.x, h.y - drag.y) < 6) return; drag.moved = true;
+    const [x, y] = un(h.x, h.y); if ('wall' in drag) { if (drag.wall) { house = clone(drag.from); E.moveWall(house, drag.wall, Math.round((drag.wall.hor ? y : x) * 20) / 20); nav = { W: F.walls(house) }; paper(); fields(); drawEdit(); } return; } drag.n.x = +Math.max(B.x + .1, Math.min(B.x + B.w - .1, x)).toFixed(1); drag.n.y = +Math.max(B.y + .1, Math.min(B.y + B.h - .1, y)).toFixed(1); if (paused) draw(performance.now() / 1000); };
+  cv.onpointerup = () => { if (!drag) return; const d = drag; drag = null;
+    if ('wall' in d) { const [x, y] = un(d.x, d.y);
+      if (d.wall && d.moved) { const now = house; house = d.from; keep(); house = now; changed(); }
+      else if (d.wall) { keep(); if (E.toggleDoor(house, x, y, 16 / k)) changed(false); else { past.pop(); note('That’s an outside wall. Doors go between two rooms.'); } }
+      else if (!d.moved) { room = F.roomAt(house, x, y); fields(); drawEdit(); } return; }
+    if (edit) { if (d.moved) changed(false); else past.pop(); return; }
+    if (!d.moved) return flip(d.n.id); retrack(); $('plan').value = show(house); save(); };
+  cv.onpointercancel = () => { if (drag?.from) { house = drag.from; changed(); } else if (drag?.moved && !edit) retrack(); drag = null; };
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(house)); } catch {} };
 const press = (id, f) => $(id).onclick = e => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); f(on); draw(performance.now() / 1000); };
 press('pause', v => { paused = v; $('pause').textContent = v ? 'Play' : 'Pause'; }); press('truth', v => truth = v); press('guess', v => { guess = v; if (v && !sel) sel = tags[0]?.id; panel(); });
-$('reset').onclick = () => { house.nodes.forEach((n, i) => Object.assign(n, home[i])); off.clear(); retrack(); posts(); $('plan').value = show(house); save(); };
-$('apply').onclick = () => { let h; try { h = JSON.parse($('plan').value); } catch (e) { return $('msg').textContent = 'That is not valid JSON: ' + e.message; } const bad = F.check(h); if (bad) return $('msg').textContent = bad; load(h); save(); panel(); $('msg').textContent = 'Redrawn.'; };
+$('reset').onclick = () => { if (edit) setEdit(false); house.nodes.forEach((n, i) => Object.assign(n, home[i])); off.clear(); retrack(); posts(); $('plan').value = show(house); save(); };
+$('apply').onclick = () => { if (edit) setEdit(false); let h; try { h = JSON.parse($('plan').value); } catch (e) { return $('msg').textContent = 'That is not valid JSON: ' + e.message; } const bad = F.check(h); if (bad) return $('msg').textContent = bad; load(h); save(); panel(); $('msg').textContent = 'Redrawn.'; };
 $('copy').onclick = () => navigator.clipboard.writeText($('plan').value).then(() => $('msg').textContent = 'Copied.', () => { $('plan').select(); $('msg').textContent = 'Copying was blocked. The text is selected, so copy it by hand.'; });
-$('sample').onclick = () => { load(SAMPLE); save(); panel(); $('msg').textContent = 'Sample house restored.'; };
+$('sample').onclick = () => { if (edit) setEdit(false); load(SAMPLE); save(); panel(); $('msg').textContent = 'Sample house restored.'; };
+
+// ---- Drawing your own house
+const E = FootfallEdit, wallHit = h => E.wallAt(house, ...un(h.x, h.y), 16 / k), note = s => $('note').textContent = s;
+const HINT = 'Drag a wall to move it. Tap a wall between two rooms to add or remove a door. Tap a room to rename, size or split it.', SIM = $('sub').textContent;
+const keep = () => { past.push(JSON.stringify(house)); if (past.length > 60) past.shift(); };
+function changed(fix = true) { if (fix) E.tidy(house); B = F.bounds(house); nav = { W: F.walls(house) }; $('plan').value = show(house); save(); size(); fields(); posts(); drawEdit(); note(''); }
+function fields() { const r = house.rooms[room]; $('room').hidden = !r; if (r) { $('rn').value = r.name; $('w').value = +r[dim('w')].toFixed(2); $('d').value = +r[dim('h')].toFixed(2); }
+  const v = house.wallLossDb ?? 5; $('wall').value = [5, 8, 12].reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a); $('undo').disabled = !past.length; }
+function setEdit(v) {
+  edit = v; room = -1; $('edit').textContent = v ? 'Done, bring it to life' : 'Draw my house'; $('edit').setAttribute('aria-pressed', v); $('ed').hidden = !v; $('sub').textContent = v ? HINT : SIM;
+  for (const i of ['pause', 'truth', 'guess', 'side']) $(i).hidden = v; $('side').parentElement.style.gridTemplateColumns = v ? 'minmax(0,1fr)' : '';
+  if (v) { past = []; house.nodes.forEach(n => off.delete(n.id)); size(); fields(); posts(); drawEdit(); } else { load(house); save(); panel(); draw(performance.now() / 1000); }
+}
+const act = (id, ev, f) => $(id)[ev] = () => { const r = house.rooms[room]; keep(); const why = f(r); if (typeof why === 'string') { past.pop(); fields(); note(why); } else changed(); };
+$('edit').onclick = () => setEdit(!edit);
+$('shape').append(...Object.keys(E.SHAPES).map(n => new Option(n, n)));
+act('shape', 'onchange', () => { const n = $('shape').value; if (!n) return ''; house = E.shape(n, house.tags); room = -1; $('shape').value = ''; });
+act('wall', 'onchange', () => { house.wallLossDb = +$('wall').value; });
+act('rn', 'onchange', r => { const n = $('rn').value.trim(); if (!n) return 'A room needs a name.'; r.name = n; });
+for (const [i, s] of [['w', 'w'], ['d', 'h']]) act(i, 'onchange', () => { const v = parseFloat($(i).value); if (!(v >= .75 && v <= 30)) return 'Use a size between 0.75 and 30 metres.'; E.resize(house, room, dim(s), v); });
+for (const [i, s] of [['sw', 'w'], ['sh', 'h']]) act(i, 'onclick', () => E.split(house, room, dim(s)) ? undefined : 'That room is too small to split.');
+act('rm', 'onclick', () => { if (!E.remove(house, room)) return 'A house needs at least one room.'; room = -1; });
+$('undo').onclick = () => { if (!past.length) return; house = JSON.parse(past.pop()); room = -1; changed(false); };
 
 // ---- Go
 if (LIVE) {
@@ -222,9 +274,9 @@ if (LIVE) {
   const hot = window.claude?.hot; hot?.snapshot?.(() => ({ plan: $('plan').value })); const back = d => { if (d?.plan) $('plan').value = d.plan; }; hot?.ready ? hot.ready(back) : back(hot?.data);
   if (paused) { $('pause').textContent = 'Play'; $('pause').setAttribute('aria-pressed', true); }
 }
-const ro = new ResizeObserver(() => { size(); draw(performance.now() / 1000); }); ro.observe(cv.parentElement); document.fonts?.ready.then(() => { paper(); draw(performance.now() / 1000); });
-panel(); let last = performance.now() / 1000;
+const ro = new ResizeObserver(() => { size(); if (edit) fields(); draw(performance.now() / 1000); }); ro.observe(cv.parentElement); document.fonts?.ready.then(() => { paper(); draw(performance.now() / 1000); });
+panel(); if (!LIVE && location.hash === '#draw') setEdit(true); let last = performance.now() / 1000;
 requestAnimationFrame(function loop(ms) { const now = ms / 1000, dt = Math.min(.25, Math.max(0, now - last)); last = now;
-  if (!paused) { if (!LIVE && !drag) { acc += dt; if (acc >= F.STEP) { acc -= F.STEP; tick(); panel(); } } walk(dt, now); draw(now); } requestAnimationFrame(loop); });
+  if (!paused && !edit) { if (!LIVE && !drag) { acc += dt; if (acc >= F.STEP) { acc -= F.STEP; tick(); panel(); } } walk(dt, now); draw(now); } requestAnimationFrame(loop); });
 }
 </script></body></html>

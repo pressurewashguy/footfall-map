@@ -26,7 +26,7 @@ setInterval(() => {
   for (const c of clients) c.write(msg);
 }, F.STEP * 1000);
 
-const files = { '/engine.js': 'engine.js', '/sim.js': 'sim.js' };
+const files = { '/engine.js': 'engine.js', '/sim.js': 'sim.js', '/edit.js': 'edit.js' };
 const json = (r, code, v) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(v)); };
 http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x');
