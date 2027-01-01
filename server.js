@@ -2,8 +2,11 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 const F = require('./public/engine.js');
 const PORT = +process.env.PORT || 8080, DEMO = process.argv.includes('--demo');
-const house = JSON.parse(fs.readFileSync(process.env.HOUSE || path.join(__dirname, 'house.json'), 'utf8'));
-const bad = F.check(house); if (bad) { console.error('house.json: ' + bad); process.exit(1); }
+// Your real plan goes in house.local.json, which git ignores. house.json is the public sample.
+const local = path.join(__dirname, 'house.local.json');
+const plan = process.env.HOUSE || (fs.existsSync(local) ? local : path.join(__dirname, 'house.json')), planName = path.basename(plan);
+let house, bad; try { house = JSON.parse(fs.readFileSync(plan, 'utf8')); bad = F.check(house); } catch (e) { bad = e.message; }
+if (bad) { console.error(`${planName}: ${bad}`); process.exit(1); }
 
 // Where people are in your home is sensitive, so every request needs the key. Created on first run.
 const keyFile = process.env.KEYFILE || path.join(__dirname, 'key.txt');
@@ -49,7 +52,7 @@ http.createServer((q, r) => {
     q.on('end', () => {
       if (r.writableEnded) return;
       let m; try { m = JSON.parse(body); } catch { return json(r, 400, { error: 'not JSON' }); }
-      if (!m || !house.nodes.some(n => n.id === m.node)) return json(r, 400, { error: 'unknown node: add it to house.json' });
+      if (!m || !house.nodes.some(n => n.id === m.node)) return json(r, 400, { error: 'unknown node: add it to ' + planName });
       if (!Array.isArray(m.seen)) return json(r, 400, { error: '"seen" must be a list' });
       const t = now(); posts[m.node] = t;                    // server clock, so nodes need no time sync
       return json(r, 200, { accepted: m.seen.filter(s => s && observe(m.node, s.tag, s.rssi, t)).length });
@@ -59,7 +62,7 @@ http.createServer((q, r) => {
   json(r, 404, { error: 'not found' });
 }).listen(PORT, () => {
   const ip = Object.values(os.networkInterfaces()).flat().find(a => a.family === 'IPv4' && !a.internal)?.address || 'localhost';
-  console.log(`Map:   http://${ip}:${PORT}/?key=${KEY}\nNodes: python3 nodes/ble_node.py --server http://${ip}:${PORT} --key ${KEY} --node <id>`);
+  console.log(`Plan:  ${planName}${planName === 'house.json' ? ' (the sample; put your own in house.local.json)' : ''}\nMap:   http://${ip}:${PORT}/?key=${KEY}\nNodes: python3 nodes/ble_node.py --server http://${ip}:${PORT} --key ${KEY} --node <id>`);
 });
 
 if (DEMO) { const S = require('./public/sim.js')(house);

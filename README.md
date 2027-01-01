@@ -16,7 +16,8 @@ Open the `Map:` link it prints. Node 18 or newer, nothing to install.
 1. **Tags.** Buy BLE beacons that send iBeacon with a fixed ID, and set them to advertise at least
    twice a second. Phones and AirTags won't work because they change their address.
 2. **Posts.** One small Linux machine with Bluetooth per room, such as a Raspberry Pi Zero 2 W.
-3. **Plan.** Edit `house.json`: rooms, doors, posts and tags, in metres from the top left corner.
+3. **Plan.** Copy `house.json` to `house.local.json` and edit that: rooms, doors, posts and tags, in
+   metres from the top left corner. The server uses it whenever it exists, and git ignores it.
    The demo page can edit, test and copy a plan. An `ibeacon` value is `uuid/major/minor`.
 4. **Run** `node server.js` on one machine, then the `Nodes:` command it prints on each post,
    after `pip install bleak`.
@@ -43,7 +44,8 @@ The last row matters: with a badly wrong wall setting, the simple method wins. C
 
 ## Privacy
 
-- Posts drop every device that isn't in `house.json`, in memory, before sending anything.
+- Keep your real plan in `house.local.json`. `house.json` is the sample and is committed to git.
+- Posts drop every device that isn't in your plan, in memory, before sending anything.
 - The server keeps current positions only. No history is written to disk.
 - Every request needs the key in `key.txt`. Delete the file and restart to change it.
 - Traffic is plain HTTP, so keep it on your home network and don't forward the port.

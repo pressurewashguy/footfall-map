@@ -4,7 +4,7 @@
     pip install bleak
     python3 ble_node.py --server http://192.168.1.10:8080 --key KEY --node kitchen
 
-Only tags listed in house.json are matched. Every other Bluetooth device is dropped here,
+Only tags listed in the server's floor plan are matched. Every other Bluetooth device is dropped here,
 in memory, and never logged or sent.
 """
 import argparse, asyncio, json, statistics, sys, urllib.error, urllib.request, uuid

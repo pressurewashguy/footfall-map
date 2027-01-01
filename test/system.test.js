@@ -3,7 +3,7 @@ const { test, after } = require('node:test'), assert = require('assert'), { spaw
 const fs = require('fs'), os = require('os'), path = require('path'), root = path.join(__dirname, '..');
 const F = require('../public/engine.js'), house = require('../house.json');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'footfall-')), PORT = 18000 + process.pid % 2000, B = `http://127.0.0.1:${PORT}`;
-const env = { ...process.env, PORT, KEYFILE: path.join(dir, 'key.txt') };
+const env = { ...process.env, PORT, KEYFILE: path.join(dir, 'key.txt'), HOUSE: path.join(root, 'house.json') };
 const srv = spawn(process.execPath, ['server.js'], { cwd: root, env }); let key;
 const up = new Promise((ok, no) => { srv.stdout.once('data', () => { key = fs.readFileSync(env.KEYFILE, 'utf8'); ok(); }); srv.stderr.once('data', d => no(new Error(d))); });
 after(() => { srv.kill(); fs.rmSync(dir, { recursive: true }); });
@@ -44,6 +44,15 @@ test('readings posted over HTTP come out of the live stream as the right room', 
   const iv = setInterval(send, 400); setTimeout(() => ac.abort(), 5000);
   try { for await (const d of r.body) { buf += Buffer.from(d); const m = buf.split('\n\n'); buf = m.pop(); for (const x of m) if (x.startsWith('data:')) last = JSON.parse(x.slice(5)); } } catch (e) { if (e.name !== 'AbortError') throw e; }
   clearInterval(iv); assert.equal(last.tags.find(t => t.id === 'ada').room, 'Bedroom'); assert.equal(last.posts.bedroom, true); assert.equal(last.posts.lounge, false);
+});
+test('a private plan is used when present and git never sees it', async () => {
+  const d = path.join(dir, 'copy'), e = { ...process.env, PORT: PORT + 1, KEYFILE: env.KEYFILE }; delete e.HOUSE;
+  fs.mkdirSync(d); for (const f of ['server.js', 'house.json', 'public', '.gitignore']) fs.cpSync(path.join(root, f), path.join(d, f), { recursive: true });
+  const first = () => new Promise(ok => { const s = spawn(process.execPath, ['server.js'], { cwd: d, env: e }); const f = x => { s.once('exit', () => ok(String(x))); s.kill(); }; s.stdout.once('data', f); s.stderr.once('data', f); });
+  assert.match(await first(), /Plan:  house\.json/);
+  fs.writeFileSync(path.join(d, 'house.local.json'), JSON.stringify(house)); assert.match(await first(), /Plan:  house\.local\.json/);
+  execFileSync('git', ['init', '-q'], { cwd: d }); assert.doesNotMatch(execFileSync('git', ['status', '--short', '-uall'], { cwd: d }).toString(), /local/);
+  fs.writeFileSync(path.join(d, 'house.local.json'), '{'); assert.match(await first(), /^house\.local\.json: /);    // a broken plan never falls back silently
 });
 test('the node script matches only registered tags', () => {
   const py = `
